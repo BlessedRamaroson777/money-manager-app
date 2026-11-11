@@ -2091,7 +2091,7 @@
             if (isNetworkError(e)) return 'Pas de connexion internet';
             if (/too-many-requests/.test(code)) return "Trop d'essais : réessaie dans quelques minutes";
             if (/weak-password/.test(code)) return 'Mot de passe trop court (6 caractères minimum)';
-            if (/permission-denied/.test(code)) return 'Accès refusé par Firebase (règles de sécurité pas encore publiées ?)';
+            if (/permission-denied/.test(code)) return 'Accès refusé par Firebase : déconnecte-toi puis reconnecte-toi avec internet.';
             if (/requires-recent-login/.test(code)) return 'Reconnecte-toi puis réessaie';
             return (e && e.message) || String(e);
         }
@@ -2225,25 +2225,34 @@
             cloudTimer = setTimeout(() => cloudSync(), delay);
         }
 
+        // Avant toute action Firebase: la session doit être prête (elle se recharge en arrière-plan
+        // à l'ouverture). Si elle a disparu, on la rouvre avec le mot de passe au lieu d'échouer.
+        async function ensureCloudAuth(reason, interactive = true) {
+            cloudInit();
+            if (!fbAuth.currentUser) await cloudAuthReady();
+            if (currentUser && currentUser.dataId && fbAuth.currentUser && fbAuth.currentUser.uid === currentUser.uid) return true;
+            if (!interactive) return false;
+            const password = prompt(`Mot de passe de « ${currentUser.username} » ${reason} :`);
+            if (!password) return false;
+            const profile = await cloudLogin(currentUser.username, password);
+            await rememberLocalAccount(profile.username, password, profile.role, profile.primary);
+            rememberCloudProfile(profile);
+            writeSession({ ...currentUser, ...cloudSession(profile) });
+            return true;
+        }
+
+        async function requireCloudAuth(reason) {
+            if (!await ensureCloudAuth(reason)) throw new Error('Action annulée');
+        }
+
         async function cloudSync({ silent = true } = {}) {
             if (!CLOUD || !currentUser) return;
             if (cloudSyncRunning) { cloudSyncAgain = true; return; }
-            cloudInit();
-            if (!fbAuth.currentUser) await cloudAuthReady();
-            if (!currentUser.dataId || !fbAuth.currentUser || fbAuth.currentUser.uid !== currentUser.uid) {
-                if (silent) return;
-                // Connecté hors ligne jusqu'ici: on ouvre la session Firebase avec le mot de passe
-                const password = prompt(`Mot de passe de « ${currentUser.username} » pour synchroniser :`);
-                if (!password) return;
-                try {
-                    const profile = await cloudLogin(currentUser.username, password);
-                    await rememberLocalAccount(profile.username, password, profile.role, profile.primary);
-                    rememberCloudProfile(profile);
-                    writeSession({ ...currentUser, ...cloudSession(profile) });
-                } catch (e) {
-                    alert('Synchro impossible : ' + cloudErrorMessage(e));
-                    return;
-                }
+            try {
+                if (!await ensureCloudAuth('pour synchroniser', !silent)) return;
+            } catch (e) {
+                alert('Synchro impossible : ' + cloudErrorMessage(e));
+                return;
             }
             cloudSyncRunning = true;
             setSyncStatus('Synchro...');
@@ -2275,9 +2284,7 @@
 
         // ----- Repères partagés -----
         async function cloudSyncReference() {
-            cloudInit();
-            if (!fbAuth.currentUser) await cloudAuthReady();
-            if (!fbAuth.currentUser) return;
+            if (!await ensureCloudAuth('', false)) return null;
             const ref = FB.doc(fbDb, 'public', 'reference');
             if (currentUser.role === 'admin' && hasEnoughData()) {
                 await FB.setDoc(ref, firestoreSafe({ ...buildReference(), updatedAt: new Date().toISOString() }));
@@ -2313,11 +2320,13 @@
         }
 
         async function cloudListUsers() {
+            await requireCloudAuth('pour gérer les utilisateurs');
             const snap = await FB.getDocs(FB.collection(fbDb, 'users'));
             return snap.docs.map(d => ({ uid: d.id, ...d.data() })).sort((a, b) => (b.primary ? 1 : 0) - (a.primary ? 1 : 0) || a.username.localeCompare(b.username));
         }
 
         async function cloudCreateUser(username, password) {
+            await requireCloudAuth('pour créer le compte');
             if (!USERNAME_RE.test(username)) throw new Error("Nom d'utilisateur : 3 à 30 caractères (lettres, chiffres, . _ -)");
             if (String(password).length < 6) throw new Error('Mot de passe : 6 caractères minimum');
             if ((await FB.getDoc(FB.doc(fbDb, 'usernames', username))).exists()) throw new Error("Ce nom d'utilisateur existe déjà");
@@ -2328,6 +2337,7 @@
 
         // Nouveau mot de passe: un nouvel accès est créé et rattaché aux mêmes données (dataId)
         async function cloudResetPassword(username, password) {
+            await requireCloudAuth('pour changer le mot de passe');
             if (String(password).length < 6) throw new Error('Mot de passe : 6 caractères minimum');
             const mapping = await FB.getDoc(FB.doc(fbDb, 'usernames', username));
             if (!mapping.exists()) throw new Error('Utilisateur introuvable');
@@ -2342,6 +2352,7 @@
         }
 
         async function cloudDeleteUser(username) {
+            await requireCloudAuth('pour supprimer le compte');
             const mapping = await FB.getDoc(FB.doc(fbDb, 'usernames', username));
             if (!mapping.exists()) throw new Error('Utilisateur introuvable');
             const uid = mapping.data().uid;
@@ -2361,9 +2372,13 @@
 
         // ----- Mon compte (nom / mot de passe) -----
         async function cloudUpdateAccount(currentPassword, newUsername, newPassword) {
-            cloudInit();
-            const user = fbAuth.currentUser || await cloudAuthReady();
-            if (!user) throw new Error('Il faut être connecté avec internet pour modifier ton compte.');
+            if (!navigator.onLine) throw new Error('Il faut internet pour modifier ton compte.');
+            // Session Firebase absente: on la rouvre avec le mot de passe actuel déjà saisi
+            if (!await ensureCloudAuth('', false)) {
+                const profile = await cloudLogin(currentUser.username, currentPassword);
+                writeSession({ ...currentUser, ...cloudSession(profile) });
+            }
+            const user = fbAuth.currentUser;
             await FB.reauthenticateWithCredential(user, FB.EmailAuthProvider.credential(user.email, currentPassword));
             if (newPassword) {
                 if (newPassword.length < 6) throw new Error('Nouveau mot de passe : 6 caractères minimum');
