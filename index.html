@@ -1237,6 +1237,7 @@
         <!-- Soldes (un par compte, générés) -->
         <div class="balance-section" id="balance-section"></div>
         <div id="dettes-accueil"></div>
+        <div id="plan-summary"></div>
         <div id="provenance-card"></div>
         <div class="mini-card" onclick="openSituation()">
             <svg class="ic"><use href="#i-calendar"/></svg>
@@ -3114,6 +3115,46 @@ Mot de passe: ${password}`;
             }
         }
 
+        // Résumé de la planification sur l'Accueil (argent libre, budgets, objectifs)
+        function ouvrirPlanification() {
+            document.getElementById('nav-plan').classList.remove('hidden');
+            showPage('plan');
+        }
+
+        function renderPlanSummary() {
+            const box = document.getElementById('plan-summary');
+            if (!box) return;
+            const month = new Date().toISOString().slice(0, 7);
+            const st = computePlanState(month);
+            const aPreparer = !plan.revenus[month] && !plan.budgets[month] && plan.objectifs.length === 0;
+            const cats = Object.keys(st.budgets).filter(c => st.budgets[c] > 0)
+                .sort((a, b) => st.budgets[b] - st.budgets[a]).slice(0, 5);
+            const budgetsHtml = cats.map(c => {
+                const reel = st.reel[c] || 0;
+                const prevu = st.budgets[c];
+                const pct = Math.min(100, Math.round(reel / prevu * 100));
+                return `<div style="margin: 6px 0;">
+                    <div style="display: flex; justify-content: space-between; font-size: 0.9em;"><span>${escapeHtml(c)}</span><span>${formatNumber(reel)} / ${formatNumber(prevu)} Ar</span></div>
+                    <div class="bar-track"><div class="bar-fill" style="width: ${pct}%; background: ${reel > prevu ? '#FF6B6B' : '#4ECDC4'}"></div></div>
+                </div>`;
+            }).join('');
+            const objectifsHtml = getGoalContributions(month).map(o => {
+                const mois = monthsBetween(o.debut, month) + 1;
+                const prevu = Math.min(o.montant, mois * o.parMois);
+                const pct = Math.round(prevu / o.montant * 100);
+                return `<div style="font-size: 0.9em; margin: 4px 0;">${escapeHtml(o.nom)} : ${pct} % prévu (${formatNumber(prevu)} / ${formatNumber(o.montant)} Ar)</div>`;
+            }).join('');
+            box.innerHTML = `
+                <div class="mini-card" onclick="ouvrirPlanification()" style="display: block; cursor: pointer;">
+                    <div style="display: flex; justify-content: space-between; align-items: center;"><b>Mon plan de ${formatPeriod(month)}</b><span>Voir ›</span></div>
+                    ${aPreparer
+                        ? '<p style="margin: 8px 0 0;">Tu n\'as pas encore préparé ce mois. Touche ici pour le faire.</p>'
+                        : `<p style="margin: 8px 0;">Argent libre : <b class="${st.argentLibre >= 0 ? 'pos' : 'neg'}">${formatNumber(st.argentLibre)} Ar</b></p>
+                           ${budgetsHtml}
+                           ${objectifsHtml ? '<div style="margin-top: 8px;"><b>Objectifs</b> (progression prévue)</div>' + objectifsHtml : ''}`}
+                </div>`;
+        }
+
         function renderAll() {
             fillAccountSelects();
             renderSorties();
@@ -3128,6 +3169,7 @@ Mot de passe: ${password}`;
             renderStats();
             renderAnalyse();
             renderPlan();
+            renderPlanSummary();
             renderHabits();
         }
 
