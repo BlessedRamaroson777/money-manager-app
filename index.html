@@ -2989,6 +2989,7 @@ Mot de passe: ${password}`;
             
             saveData();
             renderAll();
+            proposerEpargne(entrees[entrees.length - 1].id);
             e.target.reset();
             document.getElementById('entree-date').value = new Date().toISOString().split('T')[0];
         });
@@ -3159,6 +3160,71 @@ Mot de passe: ${password}`;
             if (choix !== 'plus-tard') ouvrirPlanification();
         }
 
+        // ----- Épargne proposée à la saisie d'un revenu -----
+        let epargneEnAttente = [];   // objectifs pour lesquels on propose une mise de côté
+        let epargneRevenu = null;    // revenu qui vient d'être saisi
+
+        function cleCompteEpargne() {
+            return 'porteMonnaie:compteEpargne:' + (currentUser ? currentUser.username : '');
+        }
+
+        function proposerEpargne(revenuId) {
+            const e = entrees.find(x => x.id === revenuId);
+            if (!e) return;
+            const objectifs = getGoalContributions(e.date.slice(0, 7));
+            if (!objectifs.length) return;
+            epargneRevenu = e;
+            epargneEnAttente = objectifs;
+            afficherEpargne();
+        }
+
+        function afficherEpargne() {
+            const o = epargneEnAttente[0];
+            if (!o) { epargneRevenu = null; closeDetail(); renderAll(); return; }
+            let retenu = null;
+            try { retenu = localStorage.getItem(cleCompteEpargne()); } catch (err) {}
+            const comptes = getComptes();
+            if (!comptes.length) { epargneEnAttente = []; alert('Crée d\'abord un compte dans Réglages.'); return; }
+            const options = comptes.map(c => `<option value="${c.id}" ${(retenu ? c.id === retenu : false) ? 'selected' : ''}>${escapeHtml(c.nom)}</option>`).join('');
+            openDetail('Mettre de côté ?', `
+                <p>Mettre <input id="ep-montant" type="number" value="${o.parMois}" style="width: 120px;"> Ar de côté pour <b>${escapeHtml(o.nom)}</b> ?</p>
+                <p>Sur quel compte ? <select id="ep-compte">${options}</select></p>
+                <p style="font-size: 0.85em; color: #888;">Le transfert vient du compte où tu as reçu ce revenu et compte dans la progression de l'objectif.</p>
+                <div style="display: flex; flex-direction: column; gap: 8px; margin-top: 12px;">
+                    <button class="action-btn save-btn" onclick="epargneOui('${o.id}')">Oui</button>
+                    <button class="action-btn cancel-btn" onclick="epargneSuivant()">Non</button>
+                    <button class="action-btn cancel-btn" onclick="epargneNouveauCompte()">Créer un nouveau compte</button>
+                </div>`);
+        }
+
+        function epargneOui(objectifId) {
+            const o = plan.objectifs.find(x => String(x.id) === String(objectifId));
+            const montant = parseInt(document.getElementById('ep-montant').value) || 0;
+            const vers = document.getElementById('ep-compte').value;
+            if (!o || montant <= 0) { alert('Indique un montant.'); return; }
+            if (vers === epargneRevenu.destinataire) { alert('Choisis un autre compte que celui qui reçoit le revenu.'); return; }
+            transferts.push({ id: Date.now(), uid: newUid(), maj: Date.now(), date: epargneRevenu.date,
+                de: epargneRevenu.destinataire, vers, montant, note: 'Épargne pour ' + o.nom, objectifId: o.id });
+            try { localStorage.setItem(cleCompteEpargne(), vers); } catch (err) {}
+            epargneSuivant();
+        }
+
+        function epargneSuivant() {
+            epargneEnAttente = epargneEnAttente.slice(1);
+            if (epargneEnAttente.length) afficherEpargne();
+            else {
+                epargneRevenu = null;
+                closeDetail();
+                saveData();
+                renderAll();
+            }
+        }
+
+        function epargneNouveauCompte() {
+            addCompte();
+            afficherEpargne();
+        }
+
         // Activités passées: demander ce qui s'est réellement passé (jamais de doublon)
         const activitesDemandees = new Set();
 
@@ -3291,10 +3357,9 @@ Mot de passe: ${password}`;
                 </div>`;
             }).join('');
             const objectifsHtml = getGoalContributions(month).map(o => {
-                const mois = monthsBetween(o.debut, month) + 1;
-                const prevu = Math.min(o.montant, mois * o.parMois);
-                const pct = Math.round(prevu / o.montant * 100);
-                return `<div style="font-size: 0.9em; margin: 4px 0;">${escapeHtml(o.nom)} : ${pct} % prévu (${formatNumber(prevu)} / ${formatNumber(o.montant)} Ar)</div>`;
+                const verse = transferts.filter(t => String(t.objectifId) === String(o.id)).reduce((s, t) => s + t.montant, 0);
+                const pct = Math.min(100, Math.round(verse / o.montant * 100));
+                return `<div style="font-size: 0.9em; margin: 4px 0;">${escapeHtml(o.nom)} : ${pct} % (${formatNumber(verse)} / ${formatNumber(o.montant)} Ar mis de côté)</div>`;
             }).join('');
             box.innerHTML = `
                 <div class="mini-card" onclick="ouvrirPlanification()" style="display: block; cursor: pointer;">
@@ -3303,7 +3368,7 @@ Mot de passe: ${password}`;
                         ? '<p style="margin: 8px 0 0;">Tu n\'as pas encore préparé ce mois. Touche ici pour le faire.</p>'
                         : `<p style="margin: 8px 0;">Argent libre : <b class="${st.argentLibre >= 0 ? 'pos' : 'neg'}">${formatNumber(st.argentLibre)} Ar</b></p>
                            ${budgetsHtml}
-                           ${objectifsHtml ? '<div style="margin-top: 8px;"><b>Objectifs</b> (progression prévue)</div>' + objectifsHtml : ''}`}
+                           ${objectifsHtml ? '<div style="margin-top: 8px;"><b>Objectifs</b> (mis de côté)</div>' + objectifsHtml : ''}`}
                 </div>`;
         }
 
