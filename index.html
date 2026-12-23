@@ -815,7 +815,7 @@
         th, td {
             padding: 12px 8px;
             text-align: left;
-            border-bottom: 2px dashed #EEE;
+            border-bottom: 1px solid #EEE;
         }
 
         th { font-size: 0.95em; white-space: nowrap; }
@@ -1106,6 +1106,12 @@
 
         .user-box .header-send { background: #E91E63; color: white; border-color: #E91E63; font-weight: 600; }
         .user-box .who b { font-weight: 600; }
+        .user-box { position: relative; }
+        .user-box .menu-panel { display: none; position: absolute; right: 0; top: calc(100% + 8px); min-width: 230px; background: white; border-radius: 14px; box-shadow: 0 8px 24px rgba(0,0,0,0.15); padding: 6px; z-index: 300; flex-direction: column; }
+        .user-box .menu-panel.open { display: flex; }
+        .user-box .menu-item { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 14px; border: none; border-radius: 10px; background: none; text-align: left; font-size: 1em; color: #444; font-family: inherit; }
+        .user-box .menu-item:hover { background: #FDECEF; }
+        .user-box .menu-item .ic { width: 20px; height: 20px; flex-shrink: 0; }
         .account-field { margin-bottom: 12px; }
         .login-pc label { display: block; font-size: 0.8em; color: #888; margin: 2px 0 6px; }
         .login-pc small { color: #aaa; }
@@ -1153,6 +1159,8 @@
         <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></symbol>
         <symbol id="i-scale" viewBox="0 0 24 24"><path d="M12 3v18M5 21h14M5 7h14M5 7l-3 7a4 4 0 0 0 6 0L5 7zM19 7l-3 7a4 4 0 0 0 6 0l-3-7z"/></symbol>
         <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M6 6l1 14a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-14"/></symbol>
+        <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4zM14 6l4 4"/></symbol>
+        <symbol id="i-menu" viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></symbol>
     </svg>
     <!-- Écran de chargement -->
     <div class="splash" id="splash">
@@ -1182,10 +1190,14 @@
         <header class="app-header">
             <div class="brand-logo small">Blessed Money</div>
             <div class="user-box">
-                <button class="sync-only header-send" onclick="sendToPC()" title="Synchroniser"><svg class="ic"><use href="#i-send"/></svg><span class="sync-label">Synchroniser</span></button>
-                <button onclick="showPage('reglages')" title="Réglages"><svg class="ic"><use href="#i-settings"/></svg></button>
-                <button class="who" onclick="openAccount()" title="Mon compte"><svg class="ic"><use href="#i-user"/></svg><b id="current-user"></b></button>
-                <button onclick="logout()" title="Déconnexion"><svg class="ic"><use href="#i-logout"/></svg><span class="label">Déconnexion</span></button>
+                <button onclick="toggleMenu(event)" title="Menu" aria-label="Menu"><svg class="ic"><use href="#i-menu"/></svg></button>
+                <div class="menu-panel" id="menu-panel">
+                    <button class="menu-item sync-only" onclick="closeMenu(); sendToPC()"><svg class="ic"><use href="#i-send"/></svg><span>Synchroniser</span></button>
+                    <button class="menu-item" onclick="closeMenu(); mettreAJour()"><svg class="ic"><use href="#i-shuffle"/></svg><span>Mettre à jour l'app</span></button>
+                    <button class="menu-item" onclick="closeMenu(); showPage('reglages')"><svg class="ic"><use href="#i-settings"/></svg><span>Réglages</span></button>
+                    <button class="menu-item" onclick="closeMenu(); openAccount()"><svg class="ic"><use href="#i-user"/></svg><span>Mon compte (<b id="current-user"></b>)</span></button>
+                    <button class="menu-item" onclick="closeMenu(); logout()"><svg class="ic"><use href="#i-logout"/></svg><span>Déconnexion</span></button>
+                </div>
             </div>
         </header>
 
@@ -1193,7 +1205,7 @@
             <button data-page="accueil" onclick="showPage('accueil')"><span class="nav-icon"><svg class="ic"><use href="#i-home"/></svg></span><span>Accueil</span></button>
             <button data-page="operations" onclick="showPage('operations')"><span class="nav-icon"><svg class="ic"><use href="#i-swap"/></svg></span><span>Opérations</span></button>
             <button data-page="analyse" onclick="showPage('analyse')"><span class="nav-icon"><svg class="ic"><use href="#i-chart"/></svg></span><span>Analyse</span></button>
-            <button data-page="plan" onclick="showPage('plan')"><span class="nav-icon"><svg class="ic"><use href="#i-calendar"/></svg></span><span>Planifier</span></button>
+            <button data-page="plan" onclick="showPage('plan')" class="hidden" id="nav-plan"><span class="nav-icon"><svg class="ic"><use href="#i-calendar"/></svg></span><span>Planifier</span></button>
             <button data-page="users" onclick="showPage('users')" class="hidden" id="nav-users"><span class="nav-icon"><svg class="ic"><use href="#i-users"/></svg></span><span>Utilisateurs</span></button>
         </nav>
 
@@ -1622,6 +1634,20 @@
                     <button type="submit" class="action-btn save-btn" id="acc-save">Enregistrer</button>
                 </div>
             </form>
+        </div>
+    </div>
+
+    <!-- Modal détail d'une dépense ou d'un revenu -->
+    <div class="modal" id="detail-modal" onclick="if (event.target === this) closeDetail()">
+        <div class="modal-content" style="max-height: 85vh; overflow-y: auto; position: relative;">
+            <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px;">
+                <h2 class="modal-title" id="detail-title" style="margin: 0; text-align: left; word-break: break-word;"></h2>
+                <button type="button" onclick="closeDetail()" aria-label="Fermer" style="flex-shrink: 0; background: #FF6B6B; color: white; border: none; border-radius: 50%; width: 40px; height: 40px; font-size: 1.3em; cursor: pointer;">×</button>
+            </div>
+            <div id="detail-body" style="font-size: 0.95em; line-height: 1.5; margin-top: 12px;"></div>
+            <div class="modal-buttons" style="margin-top: 16px;">
+                <button type="button" class="action-btn cancel-btn" onclick="closeDetail()" style="padding: 12px 24px; font-size: 1em;">Fermer</button>
+            </div>
         </div>
     </div>
 
@@ -2667,6 +2693,8 @@ Mot de passe: ${password}`;
                 apiFetch('/api/save', { method: 'POST', body: JSON.stringify(data) })
                     .then(r => { if (r.data && version === dataVersion) applyMerged(r.data); })
                     .catch(err => { if (!handleAuthError(err)) console.log('Sauvegarde serveur impossible', err); });
+            } else if (CLOUD) {
+                scheduleCloudSync(4000); // Firebase: envoi automatique après chaque modification
             } else {
                 scheduleSync();
             }
@@ -2929,6 +2957,7 @@ Mot de passe: ${password}`;
                 id: Date.now(),
                 uid: newUid(),
                 maj: Date.now(),
+                saisi: Date.now(),
                 date: document.getElementById('sortie-date').value,
                 description: document.getElementById('sortie-desc').value,
                 montant: montant,
@@ -2950,6 +2979,7 @@ Mot de passe: ${password}`;
                 id: Date.now(),
                 uid: newUid(),
                 maj: Date.now(),
+                saisi: Date.now(),
                 date: document.getElementById('entree-date').value,
                 source: document.getElementById('entree-source').value,
                 montant: montant,
@@ -3761,19 +3791,70 @@ Mot de passe: ${password}`;
             return filtered;
         }
 
+        // ----- Détail d'une dépense / d'un revenu (clic sur la ligne) -----
+        function formatSaisie(x) {
+            if (x.saisi) return new Date(x.saisi).toLocaleString('fr-FR', { dateStyle: 'medium', timeStyle: 'medium' });
+            return 'Heure inconnue (saisie avant cette mise à jour)';
+        }
+
+        function openDetail(title, html) {
+            document.getElementById('detail-title').textContent = title;
+            document.getElementById('detail-body').innerHTML = html;
+            document.getElementById('detail-modal').classList.add('active');
+        }
+
+        function closeDetail() {
+            document.getElementById('detail-modal').classList.remove('active');
+        }
+
+        function showSortieDetail(id) {
+            const s = sorties.find(x => x.id === id);
+            if (!s) return;
+            const { bySortie } = computeProvenance();
+            const parts = bySortie[id] || [];
+            const modeTxt = getProvenanceMode() === 'fifo' ? 'les plus anciens revenus d\'abord' : 'les plus récents revenus d\'abord';
+            const liste = parts.length
+                ? '<ul>' + parts.map(p => `<li>${escapeHtml(p.from)}${p.fromDate ? ' (reçu le ' + formatDate(p.fromDate) + ')' : ''} : <b>${formatNumber(p.montant)} Ar</b></li>`).join('') + '</ul>'
+                : '<p>Aucun revenu associé.</p>';
+            openDetail(escapeHtml(s.description), `
+                <p><b>${formatNumber(s.montant)} Ar</b> · le ${formatDate(s.date)} · compte : ${escapeHtml(getLabel(s.source))}</p>
+                <p>Saisie le : <b>${formatSaisie(s)}</b></p>
+                <h4>Payée avec</h4>
+                ${liste}
+                <p class="muted" style="font-size: 0.85em;">Répartition : ${modeTxt}.</p>`);
+        }
+
+        function showEntreeDetail(id) {
+            const e = entrees.find(x => x.id === id);
+            if (!e) return;
+            const { buckets } = computeProvenance();
+            const b = buckets.find(x => x.key === 'e' + id);
+            const depenses = b ? b.spent : [];
+            const reste = b ? b.reste : 0;
+            const liste = depenses.length
+                ? '<ul>' + depenses.map(d => `<li>${escapeHtml(d.label)} (le ${formatDate(d.date)}) : <b>${formatNumber(d.montant)} Ar</b></li>`).join('') + '</ul>'
+                : '<p>Rien n\'a encore été payé avec ce revenu.</p>';
+            openDetail(escapeHtml(e.source), `
+                <p><b>${formatNumber(e.montant)} Ar</b> · reçu le ${formatDate(e.date)} · sur : ${escapeHtml(getLabel(e.destinataire))}</p>
+                <p>Saisie le : <b>${formatSaisie(e)}</b></p>
+                <h4>Dépenses payées avec ce revenu</h4>
+                ${liste}
+                <p>Reste disponible : <b>${formatNumber(reste)} Ar</b></p>`);
+        }
+
         function renderSorties() {
             const tbody = document.getElementById('sortie-tbody');
             const filtered = getFilteredSorties();
             document.getElementById('count-sortie').textContent = `${filtered.length} dépense(s) · ${formatNumber(sumMontant(filtered))} Ar`;
             tbody.innerHTML = filtered.map(s => `
-                <tr>
+                <tr class="ligne-cliquable" onclick="showSortieDetail(${s.id})" style="cursor:pointer">
                     <td>${formatDate(s.date)}</td>
                     <td>${s.description}</td>
                     <td>${formatNumber(s.montant)} Ar</td>
                     <td class="col-source">${getLabel(s.source)}</td>
                     <td>
-                        <button class="action-btn edit-btn" onclick="editSortie(${s.id})">Mod</button>
-                        <button class="action-btn delete-btn" onclick="deleteSortie(${s.id})">×</button>
+                        <button class="action-btn edit-btn" onclick="event.stopPropagation(); editSortie(${s.id})" title="Modifier" aria-label="Modifier"><svg class="ic" style="width:16px;height:16px"><use href="#i-edit"/></svg></button>
+                        <button class="action-btn delete-btn" onclick="event.stopPropagation(); deleteSortie(${s.id})" title="Supprimer" aria-label="Supprimer"><svg class="ic" style="width:16px;height:16px"><use href="#i-trash"/></svg></button>
                     </td>
                 </tr>
             `).join('');
@@ -3784,14 +3865,14 @@ Mot de passe: ${password}`;
             const filtered = getFilteredEntrees();
             document.getElementById('count-entree').textContent = `${filtered.length} revenu(s) · ${formatNumber(sumMontant(filtered))} Ar`;
             tbody.innerHTML = filtered.map(e => `
-                <tr>
+                <tr class="ligne-cliquable" onclick="showEntreeDetail(${e.id})" style="cursor:pointer">
                     <td>${formatDate(e.date)}</td>
                     <td>${e.source}</td>
                     <td>${formatNumber(e.montant)} Ar</td>
                     <td class="col-dest">${getLabel(e.destinataire)}</td>
                     <td>
-                        <button class="action-btn edit-btn" onclick="editEntree(${e.id})">Mod</button>
-                        <button class="action-btn delete-btn" onclick="deleteEntree(${e.id})">×</button>
+                        <button class="action-btn edit-btn" onclick="event.stopPropagation(); editEntree(${e.id})" title="Modifier" aria-label="Modifier"><svg class="ic" style="width:16px;height:16px"><use href="#i-edit"/></svg></button>
+                        <button class="action-btn delete-btn" onclick="event.stopPropagation(); deleteEntree(${e.id})" title="Supprimer" aria-label="Supprimer"><svg class="ic" style="width:16px;height:16px"><use href="#i-trash"/></svg></button>
                     </td>
                 </tr>
             `).join('');
@@ -4541,13 +4622,14 @@ Mot de passe: ${password}`;
             const comptes = getComptes(true);
             const initial = comptes.reduce((s, c) => s + (Number(soldesInitiaux[c.id]) || 0), 0);
             const buckets = [];
+            const bySortie = {}; // id de la dépense -> revenus qui l'ont payée
             let deficit = 0;
             if (initial > 0) buckets.push({ key: 'initial', label: 'Avant le suivi', date: '', montant: initial, reste: initial, spent: [] });
             else deficit = -initial;
 
             const events = [];
             entrees.forEach(e => events.push({ date: e.date, order: e.id, sign: 1, label: e.source, key: 'e' + e.id, entree: e, montant: e.montant }));
-            sorties.forEach(s => events.push({ date: s.date, order: s.id, sign: -1, label: s.description, montant: s.montant }));
+            sorties.forEach(s => events.push({ date: s.date, order: s.id, sign: -1, label: s.description, montant: s.montant, sid: s.id }));
             dettes.forEach(d => {
                 if (!d.compte) return;
                 const emprunt = d.sens === 'emprunt';
@@ -4580,11 +4662,17 @@ Mot de passe: ${password}`;
                         b.reste -= take;
                         need -= take;
                         b.spent.push({ label: ev.label, date: ev.date, montant: take });
+                        if (ev.sid !== undefined) {
+                            (bySortie[ev.sid] = bySortie[ev.sid] || []).push({ from: b.label, fromDate: b.date, key: b.key, montant: take });
+                        }
                     }
-                    if (need > 0) deficit += need;
+                    if (need > 0) {
+                        deficit += need;
+                        if (ev.sid !== undefined) (bySortie[ev.sid] = bySortie[ev.sid] || []).push({ from: 'Pas de revenu couvert (manque)', fromDate: '', key: null, montant: need });
+                    }
                 }
             }
-            return { buckets, deficit };
+            return { buckets, deficit, bySortie };
         }
 
         function provenanceSummary() {
@@ -5155,11 +5243,53 @@ Mot de passe: ${password}`;
             if (e.target.id === 'edit-modal') closeModal();
         });
         
+        // ----- Menu (icône ☰ en haut) -----
+        function toggleMenu(e) {
+            if (e) e.stopPropagation();
+            document.getElementById('menu-panel').classList.toggle('open');
+        }
+        function closeMenu() {
+            document.getElementById('menu-panel').classList.remove('open');
+        }
+        document.addEventListener('click', e => {
+            if (!e.target.closest('.user-box')) closeMenu();
+        });
+
+        // Mise à jour : enlève la copie locale de la page puis recharge la version en ligne.
+        // Les données (dépenses, revenus, comptes) ne sont pas touchées.
+        async function mettreAJour() {
+            try {
+                if ('serviceWorker' in navigator) {
+                    const regs = await navigator.serviceWorker.getRegistrations();
+                    await Promise.all(regs.map(r => r.unregister()));
+                }
+                if ('caches' in window) {
+                    const names = await caches.keys();
+                    await Promise.all(names.map(n => caches.delete(n)));
+                }
+            } catch (e) {
+                console.log('Mise à jour: nettoyage incomplet', e);
+            }
+            location.replace('/?maj=' + Date.now());
+        }
+
         // Enregistrer le Service Worker pour PWA
         if ('serviceWorker' in navigator) {
+            // Mise à jour automatique : si une nouvelle version est publiée, l'app la reçoit et se recharge
+            const avaitSW = !!navigator.serviceWorker.controller;
+            navigator.serviceWorker.addEventListener('controllerchange', () => {
+                if (avaitSW) location.reload();
+            });
             window.addEventListener('load', () => {
                 navigator.serviceWorker.register('/sw.js')
-                    .then(reg => console.log('Service Worker enregistré'))
+                    .then(reg => {
+                        console.log('Service Worker enregistré');
+                        reg.update().catch(() => {});
+                        // Vérifie aussi au retour dans l'app (le téléphone la garde souvent ouverte)
+                        document.addEventListener('visibilitychange', () => {
+                            if (document.visibilityState === 'visible') reg.update().catch(() => {});
+                        });
+                    })
                     .catch(err => console.log('Service Worker non enregistré:', err));
             });
         }

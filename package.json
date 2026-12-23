@@ -9,7 +9,9 @@
     "apk": "node scripts/build-apk.js",
     "apk:testeurs": "node scripts/build-apk.js --testeurs",
     "prestart": "node scripts/build-firebase.js",
-    "firebase:build": "node scripts/build-firebase.js"
+    "firebase:build": "node scripts/build-firebase.js",
+    "publier": "node scripts/build-hosting.js",
+    "publier:test": "node scripts/build-hosting.js --sans-envoi"
   },
   "keywords": [],
   "author": "",

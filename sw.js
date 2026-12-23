@@ -1,4 +1,4 @@
-const CACHE_NAME = 'porte-monnaie-v1';
+const CACHE_NAME = 'porte-monnaie-v2';
 const urlsToCache = [
     '/',
     '/index.html',
@@ -7,6 +7,8 @@ const urlsToCache = [
 
 // Installation
 self.addEventListener('install', event => {
+    // Ne pas attendre que l'app soit fermée : la nouvelle version prend la main tout de suite
+    self.skipWaiting();
     event.waitUntil(
         caches.open(CACHE_NAME)
             .then(cache => {
@@ -24,7 +26,7 @@ self.addEventListener('fetch', event => {
     }
     
     event.respondWith(
-        fetch(event.request)
+        fetch(event.request, { cache: 'no-cache' })
             .then(response => {
                 // Clone and cache the response
                 if (response.status === 200) {
@@ -50,6 +52,6 @@ self.addEventListener('activate', event => {
                 cacheNames.filter(name => name !== CACHE_NAME)
                     .map(name => caches.delete(name))
             );
-        })
+        }).then(() => self.clients.claim())
     );
 });
