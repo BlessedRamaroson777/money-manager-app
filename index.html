@@ -1112,6 +1112,8 @@
         .user-box .menu-item { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 14px; border: none; border-radius: 10px; background: none; text-align: left; font-size: 1em; color: #444; font-family: inherit; }
         .user-box .menu-item:hover { background: #FDECEF; }
         .user-box .menu-item .ic { width: 20px; height: 20px; flex-shrink: 0; }
+        #guide-bulle { position: fixed; z-index: 500; background: white; color: #333; border-radius: 14px; box-shadow: 0 8px 28px rgba(0,0,0,0.25); padding: 14px 16px; font-size: 0.95em; line-height: 1.45; }
+        .guide-cible { outline: 3px solid #E91E63; outline-offset: 3px; border-radius: 10px; }
         .account-field { margin-bottom: 12px; }
         .login-pc label { display: block; font-size: 0.8em; color: #888; margin: 2px 0 6px; }
         .login-pc small { color: #aaa; }
@@ -1196,6 +1198,7 @@
                     <button class="menu-item" onclick="closeMenu(); mettreAJour()"><svg class="ic"><use href="#i-shuffle"/></svg><span>Mettre à jour l'app</span></button>
                     <button class="menu-item" onclick="closeMenu(); showPage('reglages')"><svg class="ic"><use href="#i-settings"/></svg><span>Réglages</span></button>
                     <button class="menu-item" onclick="closeMenu(); openAccount()"><svg class="ic"><use href="#i-user"/></svg><span>Mon compte (<b id="current-user"></b>)</span></button>
+                    <button class="menu-item" onclick="closeMenu(); lancerGuideAccueil(true)"><svg class="ic"><use href="#i-spark"/></svg><span>Revoir le guide</span></button>
                     <button class="menu-item" onclick="closeMenu(); logout()"><svg class="ic"><use href="#i-logout"/></svg><span>Déconnexion</span></button>
                 </div>
             </div>
@@ -1291,6 +1294,7 @@
         <!-- Section Planification -->
         <div class="stats-section plan-section">
             <h2 class="stats-title">Planifier mon mois</h2>
+            <div style="text-align: center; margin-bottom: 10px;"><button class="action-btn save-btn" onclick="lancerGuidePlanification(true)">Préparer mon mois</button></div>
             <div class="stats-tabs">
                 <select id="plan-month" class="analyse-select plan-select" onchange="renderPlan()"></select>
             </div>
@@ -2472,6 +2476,7 @@
             document.querySelectorAll('.app-nav button').forEach(b => b.classList.toggle('active', b.dataset.page === page));
             try { localStorage.setItem('porteMonnaie:page', page); } catch (e) {}
             if (page === 'users') renderUsers();
+            if (page === 'plan') lancerGuidePlanification(false);
             if (page === 'reglages') renderReglages();
             window.scrollTo({ top: 0 });
         }
@@ -3116,6 +3121,129 @@ Mot de passe: ${password}`;
             }
         }
 
+        // ----- Guide de premier lancement (bulles qui pointent les éléments) -----
+        let guideEtapes = null;   // étapes en cours (null = pas de guide)
+        let guideIdx = 0;
+        let guideCle = null;      // clé de « déjà fait » à marquer à la fin
+
+        function cleGuide(nom) {
+            return 'porteMonnaie:guide:' + nom + ':' + (currentUser ? currentUser.username : '');
+        }
+
+        function guideDejaFait(cle) {
+            try { return localStorage.getItem(cle) === '1'; } catch (e) { return false; }
+        }
+
+        function etapesGuideAccueil() {
+            return [
+                { page: 'accueil', cible: '#compte-section', titre: 'Tes comptes',
+                  texte: 'Voici le solde de chacun de tes comptes. Il se met à jour à chaque opération.' },
+                { page: 'reglages', titre: 'Tes comptes d\'argent',
+                  texte: 'Crée tes comptes (porte-feuille, épargne, mobile money…) et indique le solde que tu as réellement dedans.',
+                  action: { label: 'Créer un compte', fn: () => addCompte() } },
+                { page: 'operations', cible: '#entree-form', titre: 'Un revenu',
+                  texte: 'Ajoute un revenu : ton salaire, un versement reçu. Choisis le compte où il arrive.' },
+                { page: 'operations', cible: '#sortie-form', titre: 'Une dépense',
+                  texte: 'Ajoute une dépense : description, montant, compte payeur. Un clic sur la ligne montre quel revenu l\'a payée.' },
+                { page: 'accueil', cible: '#plan-summary', titre: 'Ton plan du mois',
+                  texte: 'Prépare ton mois dans la planification. Le résumé apparaît ici.', suivant: 'Terminer',
+                  action: { label: 'Préparer mon mois', fn: () => { terminerGuide(); lancerGuidePlanification(true); } } }
+            ];
+        }
+
+        function etapesGuidePlanification() {
+            return [
+                { page: 'plan', titre: 'Revenu prévu', texte: 'Indique ce que tu attends ce mois. Sans valeur, l\'app propose une estimation d\'après les mois passés.' },
+                { page: 'plan', titre: 'Budgets', texte: 'Pour chaque catégorie, combien tu veux dépenser. Les barres montrent ce qui est déjà dépensé.' },
+                { page: 'plan', titre: 'Objectifs', texte: 'Un objectif (par exemple des bottes) : l\'app calcule la part à mettre de côté chaque mois.' },
+                { page: 'plan', titre: 'Activités', texte: 'Note les sorties prévues dans le calendrier. L\'app dit si tu peux te les permettre.' },
+                { page: 'plan', titre: 'Argent libre', texte: 'C\'est ce qui reste après les budgets et l\'épargne. Tant qu\'il est positif, tu es dans ton plan.', suivant: 'Terminer' }
+            ];
+        }
+
+        function lancerGuideAccueil(force) {
+            if (guideEtapes) return;
+            if (!force && guideDejaFait(cleGuide('accueil'))) return;
+            lancerGuide(etapesGuideAccueil(), cleGuide('accueil'));
+        }
+
+        function lancerGuidePlanification(force) {
+            if (guideEtapes) return;
+            if (!force && guideDejaFait(cleGuide('plan'))) return;
+            lancerGuide(etapesGuidePlanification(), cleGuide('plan'));
+        }
+
+        function lancerGuide(etapes, cle) {
+            guideEtapes = etapes;
+            guideIdx = 0;
+            guideCle = cle;
+            afficherGuideEtape();
+        }
+
+        function afficherGuideEtape() {
+            document.querySelectorAll('.guide-cible').forEach(el => el.classList.remove('guide-cible'));
+            const e = guideEtapes[guideIdx];
+            if (!e) { terminerGuide(); return; }
+            if (e.page === 'plan') document.getElementById('nav-plan').classList.remove('hidden');
+            if (e.page) showPage(e.page);
+            const cible = e.cible ? document.querySelector(e.cible) : null;
+            if (cible) {
+                cible.classList.add('guide-cible');
+                cible.scrollIntoView({ block: 'center' });
+            }
+            let bulle = document.getElementById('guide-bulle');
+            if (!bulle) {
+                bulle = document.createElement('div');
+                bulle.id = 'guide-bulle';
+                document.body.appendChild(bulle);
+            }
+            bulle.innerHTML = `
+                <div style="font-weight: 700; margin-bottom: 6px;">${escapeHtml(e.titre)}</div>
+                <div>${escapeHtml(e.texte)}</div>
+                <div style="display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; margin-top: 12px;">
+                    <button class="action-btn cancel-btn" onclick="terminerGuide()">Passer</button>
+                    ${e.action ? `<button class="action-btn cancel-btn" onclick="guideGuideAction()">${escapeHtml(e.action.label)}</button>` : ''}
+                    <button class="action-btn save-btn" onclick="guideSuivant()">${e.suivant || 'Suivant'}</button>
+                </div>`;
+            const largeur = Math.min(300, window.innerWidth - 16);
+            if (cible) {
+                const r = cible.getBoundingClientRect();
+                const bas = r.bottom + 12;
+                bulle.style.top = (bas + 200 < window.innerHeight ? bas : Math.max(8, r.top - 200)) + 'px';
+                bulle.style.left = Math.min(Math.max(8, r.left), window.innerWidth - largeur - 8) + 'px';
+            } else {
+                bulle.style.top = Math.max(8, window.innerHeight / 2 - 110) + 'px';
+                bulle.style.left = Math.max(8, (window.innerWidth - largeur) / 2) + 'px';
+            }
+            bulle.style.width = largeur + 'px';
+        }
+
+        function guideGuideAction() {
+            const e = guideEtapes && guideEtapes[guideIdx];
+            if (e && e.action) e.action.fn();
+        }
+
+        function guideSuivant() {
+            guideIdx++;
+            afficherGuideEtape();
+        }
+
+        function terminerGuide() {
+            const bulle = document.getElementById('guide-bulle');
+            if (bulle) bulle.remove();
+            document.querySelectorAll('.guide-cible').forEach(el => el.classList.remove('guide-cible'));
+            if (guideCle) { try { localStorage.setItem(guideCle, '1'); } catch (e) {} }
+            guideEtapes = null;
+            guideCle = null;
+        }
+
+        // Premier lancement : le guide de l'Accueil se lance une seule fois par utilisateur
+        function verifierGuide() {
+            if (!currentUser || guideEtapes) return;
+            if (document.getElementById('detail-modal').classList.contains('active')) return;
+            lancerGuideAccueil(false);
+        }
+
         // Rappel de début de mois: affiché une seule fois par mois et par utilisateur
         function moisPrecedent(month) {
             const [y, m] = month.split('-').map(Number);
@@ -3124,7 +3252,7 @@ Mot de passe: ${password}`;
         }
 
         function verifierNouveauMois() {
-            if (!currentUser) return;
+            if (!currentUser || guideEtapes) return;
             const month = new Date().toISOString().slice(0, 7);
             const cle = 'porteMonnaie:moisVu:' + currentUser.username;
             let vu = null;
@@ -3236,7 +3364,7 @@ Mot de passe: ${password}`;
         }
 
         function verifierActivites() {
-            if (!currentUser) return;
+            if (!currentUser || guideEtapes) return;
             if (document.getElementById('detail-modal').classList.contains('active')) return;
             const a = activitesAResoudre().find(x => !activitesDemandees.has(x.id));
             if (a) questionActivite(a.id);
@@ -3388,6 +3516,7 @@ Mot de passe: ${password}`;
             renderPlan();
             renderPlanSummary();
             renderHabits();
+            verifierGuide();
             verifierNouveauMois();
             verifierActivites();
         }
