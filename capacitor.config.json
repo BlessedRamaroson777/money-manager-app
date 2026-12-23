@@ -3,7 +3,9 @@
   "appName": "Blessed Money",
   "webDir": "www",
   "server": {
-    "androidScheme": "https"
+    "androidScheme": "https",
+    "url": "https://money-manager-app-3d130.web.app",
+    "cleartext": false
   },
   "android": {
     "allowMixedContent": true

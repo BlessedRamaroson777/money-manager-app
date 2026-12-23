@@ -48,6 +48,12 @@ www/accounts.json
 www/pc.json
 www/reference.json
 
+# Dossier publié sur Firebase Hosting (généré par scripts/build-hosting.js)
+hosting/
+
 # SDK Firebase regroupé (généré par scripts/build-firebase.js)
 firebase-sdk.js
 www/firebase-sdk.js
+
+# Cache du CLI Firebase
+.firebase/

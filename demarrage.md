@@ -1,3 +1,8 @@
+Mise à jour automatique (sans réinstaller l'APK)
+npm run publier
+(envoie la page sur Firebase Hosting. Première fois seulement : npm i -g firebase-tools, puis firebase login)
+Le téléphone reçoit la nouvelle version au prochain lancement, avec internet.
+
 Application mobile
 npm run apk
 (copie la page et les données à jour du PC dans l'APK, puis génère android/app/build/outputs/apk/debug/BlessedMoney.apk)
