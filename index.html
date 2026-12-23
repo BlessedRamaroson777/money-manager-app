@@ -1112,6 +1112,8 @@
         .user-box .menu-item { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 14px; border: none; border-radius: 10px; background: none; text-align: left; font-size: 1em; color: #444; font-family: inherit; }
         .user-box .menu-item:hover { background: #FDECEF; }
         .user-box .menu-item .ic { width: 20px; height: 20px; flex-shrink: 0; }
+        #guide-bulle { position: fixed; z-index: 500; background: white; color: #333; border-radius: 14px; box-shadow: 0 8px 28px rgba(0,0,0,0.25); padding: 14px 16px; font-size: 0.95em; line-height: 1.45; }
+        .guide-cible { outline: 3px solid #E91E63; outline-offset: 3px; border-radius: 10px; }
         .account-field { margin-bottom: 12px; }
         .login-pc label { display: block; font-size: 0.8em; color: #888; margin: 2px 0 6px; }
         .login-pc small { color: #aaa; }
@@ -1196,6 +1198,7 @@
                     <button class="menu-item" onclick="closeMenu(); mettreAJour()"><svg class="ic"><use href="#i-shuffle"/></svg><span>Mettre à jour l'app</span></button>
                     <button class="menu-item" onclick="closeMenu(); showPage('reglages')"><svg class="ic"><use href="#i-settings"/></svg><span>Réglages</span></button>
                     <button class="menu-item" onclick="closeMenu(); openAccount()"><svg class="ic"><use href="#i-user"/></svg><span>Mon compte (<b id="current-user"></b>)</span></button>
+                    <button class="menu-item" onclick="closeMenu(); lancerGuideAccueil(true)"><svg class="ic"><use href="#i-spark"/></svg><span>Revoir le guide</span></button>
                     <button class="menu-item" onclick="closeMenu(); logout()"><svg class="ic"><use href="#i-logout"/></svg><span>Déconnexion</span></button>
                 </div>
             </div>
@@ -1237,6 +1240,7 @@
         <!-- Soldes (un par compte, générés) -->
         <div class="balance-section" id="balance-section"></div>
         <div id="dettes-accueil"></div>
+        <div id="plan-summary"></div>
         <div id="provenance-card"></div>
         <div class="mini-card" onclick="openSituation()">
             <svg class="ic"><use href="#i-calendar"/></svg>
@@ -1290,6 +1294,7 @@
         <!-- Section Planification -->
         <div class="stats-section plan-section">
             <h2 class="stats-title">Planifier mon mois</h2>
+            <div style="text-align: center; margin-bottom: 10px;"><button class="action-btn save-btn" onclick="lancerGuidePlanification(true)">Préparer mon mois</button></div>
             <div class="stats-tabs">
                 <select id="plan-month" class="analyse-select plan-select" onchange="renderPlan()"></select>
             </div>
@@ -2471,6 +2476,7 @@
             document.querySelectorAll('.app-nav button').forEach(b => b.classList.toggle('active', b.dataset.page === page));
             try { localStorage.setItem('porteMonnaie:page', page); } catch (e) {}
             if (page === 'users') renderUsers();
+            if (page === 'plan') lancerGuidePlanification(false);
             if (page === 'reglages') renderReglages();
             window.scrollTo({ top: 0 });
         }
@@ -2988,6 +2994,7 @@ Mot de passe: ${password}`;
             
             saveData();
             renderAll();
+            proposerEpargne(entrees[entrees.length - 1].id);
             e.target.reset();
             document.getElementById('entree-date').value = new Date().toISOString().split('T')[0];
         });
@@ -3114,6 +3121,385 @@ Mot de passe: ${password}`;
             }
         }
 
+        // ----- Guide de premier lancement (bulles qui pointent les éléments) -----
+        let guideEtapes = null;   // étapes en cours (null = pas de guide)
+        let guideIdx = 0;
+        let guideCle = null;      // clé de « déjà fait » à marquer à la fin
+
+        function cleGuide(nom) {
+            return 'porteMonnaie:guide:' + nom + ':' + (currentUser ? currentUser.username : '');
+        }
+
+        function guideDejaFait(cle) {
+            try { return localStorage.getItem(cle) === '1'; } catch (e) { return false; }
+        }
+
+        function etapesGuideAccueil() {
+            return [
+                { page: 'accueil', cible: '#compte-section', titre: 'Tes comptes',
+                  texte: 'Voici le solde de chacun de tes comptes. Il se met à jour à chaque opération.' },
+                { page: 'reglages', titre: 'Tes comptes d\'argent',
+                  texte: 'Crée tes comptes (porte-feuille, épargne, mobile money…) et indique le solde que tu as réellement dedans.',
+                  action: { label: 'Créer un compte', fn: () => addCompte() } },
+                { page: 'operations', cible: '#entree-form', titre: 'Un revenu',
+                  texte: 'Ajoute un revenu : ton salaire, un versement reçu. Choisis le compte où il arrive.' },
+                { page: 'operations', cible: '#sortie-form', titre: 'Une dépense',
+                  texte: 'Ajoute une dépense : description, montant, compte payeur. Un clic sur la ligne montre quel revenu l\'a payée.' },
+                { page: 'accueil', cible: '#plan-summary', titre: 'Ton plan du mois',
+                  texte: 'Prépare ton mois dans la planification. Le résumé apparaît ici.', suivant: 'Terminer',
+                  action: { label: 'Préparer mon mois', fn: () => { terminerGuide(); lancerGuidePlanification(true); } } }
+            ];
+        }
+
+        function etapesGuidePlanification() {
+            return [
+                { page: 'plan', titre: 'Revenu prévu', texte: 'Indique ce que tu attends ce mois. Sans valeur, l\'app propose une estimation d\'après les mois passés.' },
+                { page: 'plan', titre: 'Budgets', texte: 'Pour chaque catégorie, combien tu veux dépenser. Les barres montrent ce qui est déjà dépensé.' },
+                { page: 'plan', titre: 'Objectifs', texte: 'Un objectif (par exemple des bottes) : l\'app calcule la part à mettre de côté chaque mois.' },
+                { page: 'plan', titre: 'Activités', texte: 'Note les sorties prévues dans le calendrier. L\'app dit si tu peux te les permettre.' },
+                { page: 'plan', titre: 'Argent libre', texte: 'C\'est ce qui reste après les budgets et l\'épargne. Tant qu\'il est positif, tu es dans ton plan.', suivant: 'Terminer' }
+            ];
+        }
+
+        function lancerGuideAccueil(force) {
+            if (guideEtapes) return;
+            if (!force && guideDejaFait(cleGuide('accueil'))) return;
+            lancerGuide(etapesGuideAccueil(), cleGuide('accueil'));
+        }
+
+        function lancerGuidePlanification(force) {
+            if (guideEtapes) return;
+            if (!force && guideDejaFait(cleGuide('plan'))) return;
+            lancerGuide(etapesGuidePlanification(), cleGuide('plan'));
+        }
+
+        function lancerGuide(etapes, cle) {
+            guideEtapes = etapes;
+            guideIdx = 0;
+            guideCle = cle;
+            afficherGuideEtape();
+        }
+
+        function afficherGuideEtape() {
+            document.querySelectorAll('.guide-cible').forEach(el => el.classList.remove('guide-cible'));
+            const e = guideEtapes[guideIdx];
+            if (!e) { terminerGuide(); return; }
+            if (e.page === 'plan') document.getElementById('nav-plan').classList.remove('hidden');
+            if (e.page) showPage(e.page);
+            const cible = e.cible ? document.querySelector(e.cible) : null;
+            if (cible) {
+                cible.classList.add('guide-cible');
+                cible.scrollIntoView({ block: 'center' });
+            }
+            let bulle = document.getElementById('guide-bulle');
+            if (!bulle) {
+                bulle = document.createElement('div');
+                bulle.id = 'guide-bulle';
+                document.body.appendChild(bulle);
+            }
+            bulle.innerHTML = `
+                <div style="font-weight: 700; margin-bottom: 6px;">${escapeHtml(e.titre)}</div>
+                <div>${escapeHtml(e.texte)}</div>
+                <div style="display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; margin-top: 12px;">
+                    <button class="action-btn cancel-btn" onclick="terminerGuide()">Passer</button>
+                    ${e.action ? `<button class="action-btn cancel-btn" onclick="guideGuideAction()">${escapeHtml(e.action.label)}</button>` : ''}
+                    <button class="action-btn save-btn" onclick="guideSuivant()">${e.suivant || 'Suivant'}</button>
+                </div>`;
+            const largeur = Math.min(300, window.innerWidth - 16);
+            if (cible) {
+                const r = cible.getBoundingClientRect();
+                const bas = r.bottom + 12;
+                bulle.style.top = (bas + 200 < window.innerHeight ? bas : Math.max(8, r.top - 200)) + 'px';
+                bulle.style.left = Math.min(Math.max(8, r.left), window.innerWidth - largeur - 8) + 'px';
+            } else {
+                bulle.style.top = Math.max(8, window.innerHeight / 2 - 110) + 'px';
+                bulle.style.left = Math.max(8, (window.innerWidth - largeur) / 2) + 'px';
+            }
+            bulle.style.width = largeur + 'px';
+        }
+
+        function guideGuideAction() {
+            const e = guideEtapes && guideEtapes[guideIdx];
+            if (e && e.action) e.action.fn();
+        }
+
+        function guideSuivant() {
+            guideIdx++;
+            afficherGuideEtape();
+        }
+
+        function terminerGuide() {
+            const bulle = document.getElementById('guide-bulle');
+            if (bulle) bulle.remove();
+            document.querySelectorAll('.guide-cible').forEach(el => el.classList.remove('guide-cible'));
+            if (guideCle) { try { localStorage.setItem(guideCle, '1'); } catch (e) {} }
+            guideEtapes = null;
+            guideCle = null;
+        }
+
+        // Premier lancement : le guide de l'Accueil se lance une seule fois par utilisateur
+        function verifierGuide() {
+            if (!currentUser || guideEtapes) return;
+            if (document.getElementById('detail-modal').classList.contains('active')) return;
+            lancerGuideAccueil(false);
+        }
+
+        // Rappel de début de mois: affiché une seule fois par mois et par utilisateur
+        function moisPrecedent(month) {
+            const [y, m] = month.split('-').map(Number);
+            const d = new Date(y, m - 2, 1);
+            return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+        }
+
+        function verifierNouveauMois() {
+            if (!currentUser || guideEtapes) return;
+            const month = new Date().toISOString().slice(0, 7);
+            const cle = 'porteMonnaie:moisVu:' + currentUser.username;
+            let vu = null;
+            try { vu = localStorage.getItem(cle); } catch (e) {}
+            if (vu === month) return;
+            if (document.getElementById('detail-modal').classList.contains('active')) return;
+            // Mois déjà préparé: rien à proposer
+            if (plan.revenus[month] !== undefined || plan.budgets[month]) {
+                try { localStorage.setItem(cle, month); } catch (e) {}
+                return;
+            }
+            try { localStorage.setItem(cle, month); } catch (e) {}
+            const prev = moisPrecedent(month);
+            const hasPrev = plan.revenus[prev] !== undefined || !!plan.budgets[prev];
+            openDetail('Nouveau mois !', `
+                <p>Préparer votre plan, ou reprendre celui du mois dernier ?</p>
+                <div style="display: flex; flex-direction: column; gap: 8px; margin-top: 12px;">
+                    <button class="action-btn save-btn" onclick="nouveauMoisChoix('preparer')">Préparer mon plan</button>
+                    ${hasPrev ? '<button class="action-btn save-btn" onclick="nouveauMoisChoix(\'reprendre\')">Reprendre celui du mois dernier</button>' : ''}
+                    <button class="action-btn cancel-btn" onclick="nouveauMoisChoix('plus-tard')">Plus tard</button>
+                </div>`);
+        }
+
+        function nouveauMoisChoix(choix) {
+            closeDetail();
+            const month = new Date().toISOString().slice(0, 7);
+            if (choix === 'reprendre') {
+                const prev = moisPrecedent(month);
+                if (plan.revenus[prev] !== undefined) plan.revenus[month] = plan.revenus[prev];
+                if (plan.budgets[prev]) plan.budgets[month] = { ...plan.budgets[prev] };
+                savePlan();
+            }
+            if (choix !== 'plus-tard') ouvrirPlanification();
+        }
+
+        // ----- Épargne proposée à la saisie d'un revenu -----
+        let epargneEnAttente = [];   // objectifs pour lesquels on propose une mise de côté
+        let epargneRevenu = null;    // revenu qui vient d'être saisi
+
+        function cleCompteEpargne() {
+            return 'porteMonnaie:compteEpargne:' + (currentUser ? currentUser.username : '');
+        }
+
+        function proposerEpargne(revenuId) {
+            const e = entrees.find(x => x.id === revenuId);
+            if (!e) return;
+            const objectifs = getGoalContributions(e.date.slice(0, 7));
+            if (!objectifs.length) return;
+            epargneRevenu = e;
+            epargneEnAttente = objectifs;
+            afficherEpargne();
+        }
+
+        function afficherEpargne() {
+            const o = epargneEnAttente[0];
+            if (!o) { epargneRevenu = null; closeDetail(); renderAll(); return; }
+            let retenu = null;
+            try { retenu = localStorage.getItem(cleCompteEpargne()); } catch (err) {}
+            const comptes = getComptes();
+            if (!comptes.length) { epargneEnAttente = []; alert('Crée d\'abord un compte dans Réglages.'); return; }
+            const options = comptes.map(c => `<option value="${c.id}" ${(retenu ? c.id === retenu : false) ? 'selected' : ''}>${escapeHtml(c.nom)}</option>`).join('');
+            openDetail('Mettre de côté ?', `
+                <p>Mettre <input id="ep-montant" type="number" value="${o.parMois}" style="width: 120px;"> Ar de côté pour <b>${escapeHtml(o.nom)}</b> ?</p>
+                <p>Sur quel compte ? <select id="ep-compte">${options}</select></p>
+                <p style="font-size: 0.85em; color: #888;">Le transfert vient du compte où tu as reçu ce revenu et compte dans la progression de l'objectif.</p>
+                <div style="display: flex; flex-direction: column; gap: 8px; margin-top: 12px;">
+                    <button class="action-btn save-btn" onclick="epargneOui('${o.id}')">Oui</button>
+                    <button class="action-btn cancel-btn" onclick="epargneSuivant()">Non</button>
+                    <button class="action-btn cancel-btn" onclick="epargneNouveauCompte()">Créer un nouveau compte</button>
+                </div>`);
+        }
+
+        function epargneOui(objectifId) {
+            const o = plan.objectifs.find(x => String(x.id) === String(objectifId));
+            const montant = parseInt(document.getElementById('ep-montant').value) || 0;
+            const vers = document.getElementById('ep-compte').value;
+            if (!o || montant <= 0) { alert('Indique un montant.'); return; }
+            if (vers === epargneRevenu.destinataire) { alert('Choisis un autre compte que celui qui reçoit le revenu.'); return; }
+            transferts.push({ id: Date.now(), uid: newUid(), maj: Date.now(), date: epargneRevenu.date,
+                de: epargneRevenu.destinataire, vers, montant, note: 'Épargne pour ' + o.nom, objectifId: o.id });
+            try { localStorage.setItem(cleCompteEpargne(), vers); } catch (err) {}
+            epargneSuivant();
+        }
+
+        function epargneSuivant() {
+            epargneEnAttente = epargneEnAttente.slice(1);
+            if (epargneEnAttente.length) afficherEpargne();
+            else {
+                epargneRevenu = null;
+                closeDetail();
+                saveData();
+                renderAll();
+            }
+        }
+
+        function epargneNouveauCompte() {
+            addCompte();
+            afficherEpargne();
+        }
+
+        // Activités passées: demander ce qui s'est réellement passé (jamais de doublon)
+        const activitesDemandees = new Set();
+
+        function activitesAResoudre() {
+            const today = new Date().toISOString().slice(0, 10);
+            return plan.activites
+                .filter(a => a.date < today && !a.statut)
+                .sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id);
+        }
+
+        function verifierActivites() {
+            if (!currentUser || guideEtapes) return;
+            if (document.getElementById('detail-modal').classList.contains('active')) return;
+            const a = activitesAResoudre().find(x => !activitesDemandees.has(x.id));
+            if (a) questionActivite(a.id);
+        }
+
+        // Dépense déjà saisie qui ressemble à l'activité: même catégorie, montant proche, date à ±2 jours
+        function trouverCandidat(a) {
+            const jour = d => new Date(d).getTime() / 86400000;
+            const tolerance = Math.max(1000, a.montant * 0.2);
+            return sorties
+                .filter(s => !s.activiteId && getCategory(s).name === a.cat
+                    && Math.abs(s.montant - a.montant) <= tolerance
+                    && Math.abs(jour(s.date) - jour(a.date)) <= 2)
+                .sort((x, y) => Math.abs(x.montant - a.montant) - Math.abs(y.montant - a.montant))[0] || null;
+        }
+
+        function questionActivite(id) {
+            const a = plan.activites.find(x => x.id === id);
+            if (!a) return;
+            activitesDemandees.add(id);
+            const c = trouverCandidat(a);
+            if (c) {
+                openDetail('Activité passée', `
+                    <p>Est-ce cette dépense pour <b>${escapeHtml(a.nom)}</b> ?</p>
+                    <p>${escapeHtml(c.description)} · le ${formatDate(c.date)} · <b>${formatNumber(c.montant)} Ar</b></p>
+                    <div style="display: flex; flex-direction: column; gap: 8px; margin-top: 12px;">
+                        <button class="action-btn save-btn" onclick="activiteLier(${a.id}, ${c.id})">Oui, c'est elle</button>
+                        <button class="action-btn cancel-btn" onclick="activiteChoix(${a.id})">Non</button>
+                    </div>`);
+            } else {
+                activiteChoix(a.id);
+            }
+        }
+
+        function activiteChoix(id) {
+            const a = plan.activites.find(x => x.id === id);
+            if (!a) return;
+            openDetail('Tu es allée à « ' + a.nom + ' » ?', `
+                <p>Prévu le ${formatDate(a.date)} : <b>${formatNumber(a.montant)} Ar</b></p>
+                <div style="display: flex; flex-direction: column; gap: 8px; margin-top: 12px;">
+                    <button class="action-btn save-btn" onclick="activiteAjouter(${a.id})">Oui, l'ajouter comme dépense</button>
+                    <button class="action-btn save-btn" onclick="activiteChoisir(${a.id})">Je l'ai déjà saisie</button>
+                    <button class="action-btn cancel-btn" onclick="activiteAnnuler(${a.id})">Je n'y suis pas allée</button>
+                </div>`);
+        }
+
+        function activiteLier(aid, sid) {
+            const a = plan.activites.find(x => x.id === aid);
+            const s = sorties.find(x => x.id === sid);
+            if (!a || !s) return;
+            s.activiteId = aid;
+            s.maj = Date.now();
+            a.statut = 'faite';
+            a.sortieId = sid;
+            syncMeta.majPlan = Date.now();
+            saveData();
+            closeDetail();
+            renderAll();
+        }
+
+        function activiteAjouter(aid) {
+            const a = plan.activites.find(x => x.id === aid);
+            if (!a) return;
+            const compte = getComptes()[0] ? getComptes()[0].id : 'Wallet';
+            const sid = Date.now();
+            sorties.push({ id: sid, uid: newUid(), maj: Date.now(), saisi: Date.now(), date: a.date,
+                description: a.nom, montant: a.montant, source: compte, activiteId: aid });
+            a.statut = 'faite';
+            a.sortieId = sid;
+            syncMeta.majPlan = Date.now();
+            saveData();
+            closeDetail();
+            renderAll();
+        }
+
+        function activiteChoisir(aid) {
+            const a = plan.activites.find(x => x.id === aid);
+            if (!a) return;
+            const libres = sorties.filter(s => !s.activiteId)
+                .sort((x, y) => Math.abs(new Date(x.date) - new Date(a.date)) - Math.abs(new Date(y.date) - new Date(a.date)))
+                .slice(0, 15);
+            openDetail('Quelle dépense ?', `
+                <p>Choisis la dépense correspondant à « ${escapeHtml(a.nom)} ».</p>
+                <div style="display: flex; flex-direction: column; gap: 6px; margin-top: 10px;">
+                    ${libres.map(s => `<button class="action-btn cancel-btn" style="text-align: left;" onclick="activiteLier(${a.id}, ${s.id})">${formatDate(s.date)} · ${escapeHtml(s.description)} · ${formatNumber(s.montant)} Ar</button>`).join('') || '<p>Aucune dépense libre.</p>'}
+                </div>`);
+        }
+
+        function activiteAnnuler(aid) {
+            const a = plan.activites.find(x => x.id === aid);
+            if (!a) return;
+            a.statut = 'annulee';
+            savePlan();
+            closeDetail();
+        }
+
+        // Résumé de la planification sur l'Accueil (argent libre, budgets, objectifs)
+        function ouvrirPlanification() {
+            document.getElementById('nav-plan').classList.remove('hidden');
+            showPage('plan');
+        }
+
+        function renderPlanSummary() {
+            const box = document.getElementById('plan-summary');
+            if (!box) return;
+            const month = new Date().toISOString().slice(0, 7);
+            const st = computePlanState(month);
+            const aPreparer = !plan.revenus[month] && !plan.budgets[month] && plan.objectifs.length === 0;
+            const cats = Object.keys(st.budgets).filter(c => st.budgets[c] > 0)
+                .sort((a, b) => st.budgets[b] - st.budgets[a]).slice(0, 5);
+            const budgetsHtml = cats.map(c => {
+                const reel = st.reel[c] || 0;
+                const prevu = st.budgets[c];
+                const pct = Math.min(100, Math.round(reel / prevu * 100));
+                return `<div style="margin: 6px 0;">
+                    <div style="display: flex; justify-content: space-between; font-size: 0.9em;"><span>${escapeHtml(c)}</span><span>${formatNumber(reel)} / ${formatNumber(prevu)} Ar</span></div>
+                    <div class="bar-track"><div class="bar-fill" style="width: ${pct}%; background: ${reel > prevu ? '#FF6B6B' : '#4ECDC4'}"></div></div>
+                </div>`;
+            }).join('');
+            const objectifsHtml = getGoalContributions(month).map(o => {
+                const verse = transferts.filter(t => String(t.objectifId) === String(o.id)).reduce((s, t) => s + t.montant, 0);
+                const pct = Math.min(100, Math.round(verse / o.montant * 100));
+                return `<div style="font-size: 0.9em; margin: 4px 0;">${escapeHtml(o.nom)} : ${pct} % (${formatNumber(verse)} / ${formatNumber(o.montant)} Ar mis de côté)</div>`;
+            }).join('');
+            box.innerHTML = `
+                <div class="mini-card" onclick="ouvrirPlanification()" style="display: block; cursor: pointer;">
+                    <div style="display: flex; justify-content: space-between; align-items: center;"><b>Mon plan de ${formatPeriod(month)}</b><span>Voir ›</span></div>
+                    ${aPreparer
+                        ? '<p style="margin: 8px 0 0;">Tu n\'as pas encore préparé ce mois. Touche ici pour le faire.</p>'
+                        : `<p style="margin: 8px 0;">Argent libre : <b class="${st.argentLibre >= 0 ? 'pos' : 'neg'}">${formatNumber(st.argentLibre)} Ar</b></p>
+                           ${budgetsHtml}
+                           ${objectifsHtml ? '<div style="margin-top: 8px;"><b>Objectifs</b> (mis de côté)</div>' + objectifsHtml : ''}`}
+                </div>`;
+        }
+
         function renderAll() {
             fillAccountSelects();
             renderSorties();
@@ -3128,7 +3514,11 @@ Mot de passe: ${password}`;
             renderStats();
             renderAnalyse();
             renderPlan();
+            renderPlanSummary();
             renderHabits();
+            verifierGuide();
+            verifierNouveauMois();
+            verifierActivites();
         }
 
         // ===== Analyse des dépenses =====
@@ -3545,7 +3935,8 @@ Mot de passe: ${password}`;
             const totalBudgets = Object.values(budgets).reduce((a, b) => a + b, 0);
             let argentLibre = revenu - totalBudgets - epargneObjectifs;
             const resteCat = { ...budgets };
-            const activites = plan.activites.filter(a => a.date.startsWith(month)).map(a => ({ ...a })).sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id);
+            // Les activités déjà résolues (faites ou annulées) ne comptent plus dans le prévu
+            const activites = plan.activites.filter(a => a.date.startsWith(month) && !a.statut).map(a => ({ ...a })).sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id);
             planVerdicts = {};
             activites.forEach(a => {
                 const fromCat = Math.min(Math.max(resteCat[a.cat] || 0, 0), a.montant);
