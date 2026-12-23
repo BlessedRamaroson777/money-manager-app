@@ -3159,6 +3159,114 @@ Mot de passe: ${password}`;
             if (choix !== 'plus-tard') ouvrirPlanification();
         }
 
+        // Activités passées: demander ce qui s'est réellement passé (jamais de doublon)
+        const activitesDemandees = new Set();
+
+        function activitesAResoudre() {
+            const today = new Date().toISOString().slice(0, 10);
+            return plan.activites
+                .filter(a => a.date < today && !a.statut)
+                .sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id);
+        }
+
+        function verifierActivites() {
+            if (!currentUser) return;
+            if (document.getElementById('detail-modal').classList.contains('active')) return;
+            const a = activitesAResoudre().find(x => !activitesDemandees.has(x.id));
+            if (a) questionActivite(a.id);
+        }
+
+        // Dépense déjà saisie qui ressemble à l'activité: même catégorie, montant proche, date à ±2 jours
+        function trouverCandidat(a) {
+            const jour = d => new Date(d).getTime() / 86400000;
+            const tolerance = Math.max(1000, a.montant * 0.2);
+            return sorties
+                .filter(s => !s.activiteId && getCategory(s).name === a.cat
+                    && Math.abs(s.montant - a.montant) <= tolerance
+                    && Math.abs(jour(s.date) - jour(a.date)) <= 2)
+                .sort((x, y) => Math.abs(x.montant - a.montant) - Math.abs(y.montant - a.montant))[0] || null;
+        }
+
+        function questionActivite(id) {
+            const a = plan.activites.find(x => x.id === id);
+            if (!a) return;
+            activitesDemandees.add(id);
+            const c = trouverCandidat(a);
+            if (c) {
+                openDetail('Activité passée', `
+                    <p>Est-ce cette dépense pour <b>${escapeHtml(a.nom)}</b> ?</p>
+                    <p>${escapeHtml(c.description)} · le ${formatDate(c.date)} · <b>${formatNumber(c.montant)} Ar</b></p>
+                    <div style="display: flex; flex-direction: column; gap: 8px; margin-top: 12px;">
+                        <button class="action-btn save-btn" onclick="activiteLier(${a.id}, ${c.id})">Oui, c'est elle</button>
+                        <button class="action-btn cancel-btn" onclick="activiteChoix(${a.id})">Non</button>
+                    </div>`);
+            } else {
+                activiteChoix(a.id);
+            }
+        }
+
+        function activiteChoix(id) {
+            const a = plan.activites.find(x => x.id === id);
+            if (!a) return;
+            openDetail('Tu es allée à « ' + a.nom + ' » ?', `
+                <p>Prévu le ${formatDate(a.date)} : <b>${formatNumber(a.montant)} Ar</b></p>
+                <div style="display: flex; flex-direction: column; gap: 8px; margin-top: 12px;">
+                    <button class="action-btn save-btn" onclick="activiteAjouter(${a.id})">Oui, l'ajouter comme dépense</button>
+                    <button class="action-btn save-btn" onclick="activiteChoisir(${a.id})">Je l'ai déjà saisie</button>
+                    <button class="action-btn cancel-btn" onclick="activiteAnnuler(${a.id})">Je n'y suis pas allée</button>
+                </div>`);
+        }
+
+        function activiteLier(aid, sid) {
+            const a = plan.activites.find(x => x.id === aid);
+            const s = sorties.find(x => x.id === sid);
+            if (!a || !s) return;
+            s.activiteId = aid;
+            s.maj = Date.now();
+            a.statut = 'faite';
+            a.sortieId = sid;
+            syncMeta.majPlan = Date.now();
+            saveData();
+            closeDetail();
+            renderAll();
+        }
+
+        function activiteAjouter(aid) {
+            const a = plan.activites.find(x => x.id === aid);
+            if (!a) return;
+            const compte = getComptes()[0] ? getComptes()[0].id : 'Wallet';
+            const sid = Date.now();
+            sorties.push({ id: sid, uid: newUid(), maj: Date.now(), saisi: Date.now(), date: a.date,
+                description: a.nom, montant: a.montant, source: compte, activiteId: aid });
+            a.statut = 'faite';
+            a.sortieId = sid;
+            syncMeta.majPlan = Date.now();
+            saveData();
+            closeDetail();
+            renderAll();
+        }
+
+        function activiteChoisir(aid) {
+            const a = plan.activites.find(x => x.id === aid);
+            if (!a) return;
+            const libres = sorties.filter(s => !s.activiteId)
+                .sort((x, y) => Math.abs(new Date(x.date) - new Date(a.date)) - Math.abs(new Date(y.date) - new Date(a.date)))
+                .slice(0, 15);
+            openDetail('Quelle dépense ?', `
+                <p>Choisis la dépense correspondant à « ${escapeHtml(a.nom)} ».</p>
+                <div style="display: flex; flex-direction: column; gap: 6px; margin-top: 10px;">
+                    ${libres.map(s => `<button class="action-btn cancel-btn" style="text-align: left;" onclick="activiteLier(${a.id}, ${s.id})">${formatDate(s.date)} · ${escapeHtml(s.description)} · ${formatNumber(s.montant)} Ar</button>`).join('') || '<p>Aucune dépense libre.</p>'}
+                </div>`);
+        }
+
+        function activiteAnnuler(aid) {
+            const a = plan.activites.find(x => x.id === aid);
+            if (!a) return;
+            a.statut = 'annulee';
+            savePlan();
+            closeDetail();
+        }
+
         // Résumé de la planification sur l'Accueil (argent libre, budgets, objectifs)
         function ouvrirPlanification() {
             document.getElementById('nav-plan').classList.remove('hidden');
@@ -3216,6 +3324,7 @@ Mot de passe: ${password}`;
             renderPlanSummary();
             renderHabits();
             verifierNouveauMois();
+            verifierActivites();
         }
 
         // ===== Analyse des dépenses =====
@@ -3632,7 +3741,8 @@ Mot de passe: ${password}`;
             const totalBudgets = Object.values(budgets).reduce((a, b) => a + b, 0);
             let argentLibre = revenu - totalBudgets - epargneObjectifs;
             const resteCat = { ...budgets };
-            const activites = plan.activites.filter(a => a.date.startsWith(month)).map(a => ({ ...a })).sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id);
+            // Les activités déjà résolues (faites ou annulées) ne comptent plus dans le prévu
+            const activites = plan.activites.filter(a => a.date.startsWith(month) && !a.statut).map(a => ({ ...a })).sort((a, b) => a.date.localeCompare(b.date) || a.id - b.id);
             planVerdicts = {};
             activites.forEach(a => {
                 const fromCat = Math.min(Math.max(resteCat[a.cat] || 0, 0), a.montant);
